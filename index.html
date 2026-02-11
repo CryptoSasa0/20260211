@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Time Use Visualizer (Ideal vs Reality + Future Projection)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --border: #e5e7eb;
+      --pos: #dc2626;
+      --neg: #059669;
+      --neutral: #6b7280;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      width: min(1000px, 94vw);
+      margin: 24px auto 40px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: clamp(1.25rem, 2vw, 1.7rem);
+    }
+
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr 1fr auto;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .row.head {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.95rem;
+    }
+
+    input:focus {
+      outline: 2px solid rgba(37, 99, 235, 0.2);
+      border-color: var(--primary);
+    }
+
+    .remove-btn {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: #b91c1c;
+      padding: 0 10px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    button.main {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .add { background: #e0e7ff; color: #1e3a8a; }
+    .run { background: var(--primary); color: #fff; }
+    .clear { background: #ef4444; color: #fff; }
+
+    .totals {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .charts {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    }
+
+    .chart-card h2,
+    .diff-card h2 {
+      margin: 0 0 10px;
+      font-size: 1.05rem;
+    }
+
+    .chart-wrap {
+      max-width: 420px;
+      margin: 0 auto;
+      height: 320px;
+    }
+
+    .diff-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .diff-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: #fcfcff;
+    }
+
+    .diff-item strong { display: inline-block; margin-bottom: 4px; }
+
+    .delta.pos { color: var(--pos); font-weight: 700; }
+    .delta.neg { color: var(--neg); font-weight: 700; }
+    .delta.zero { color: var(--neutral); font-weight: 700; }
+
+    .motivation {
+      text-align: center;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #111827;
+      padding: 4px 0;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="card">
+      <h1>Time Use Visualizer</h1>
+      <p class="sub">Ideal vs Reality + Future Projection</p>
+
+      <div class="row head">
+        <div>カテゴリ名</div>
+        <div>実際（分）</div>
+        <div>理想（分）</div>
+        <div></div>
+      </div>
+
+      <div id="rows"></div>
+
+      <div class="actions">
+        <button class="main add" id="addBtn" type="button">Add Category</button>
+        <button class="main run" id="runBtn" type="button">Run Visualization</button>
+        <button class="main clear" id="clearBtn" type="button">Clear</button>
+      </div>
+
+      <p class="totals" id="totals">合計: 実際 0分 / 理想 0分（1日最大 1440分）</p>
+    </section>
+
+    <section class="charts">
+      <article class="card chart-card">
+        <h2>実際の時間配分（Actual）</h2>
+        <div class="chart-wrap"><canvas id="actualChart"></canvas></div>
+      </article>
+      <article class="card chart-card">
+        <h2>理想の時間配分（Ideal）</h2>
+        <div class="chart-wrap"><canvas id="idealChart"></canvas></div>
+      </article>
+    </section>
+
+    <section class="card diff-card">
+      <h2>差分と将来予測</h2>
+      <ul id="diffList" class="diff-list"></ul>
+    </section>
+
+    <section class="card">
+      <p class="motivation">時間は常に再配分可能です。</p>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'time-use-visualizer-data-v1';
+    const rowsEl = document.getElementById('rows');
+    const totalsEl = document.getElementById('totals');
+    const diffListEl = document.getElementById('diffList');
+    const addBtn = document.getElementById('addBtn');
+    const runBtn = document.getElementById('runBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    let actualChart;
+    let idealChart;
+
+    const defaultRows = [
+      { name: '睡眠', actual: 420, ideal: 480 },
+      { name: '仕事/勉強', actual: 540, ideal: 480 },
+      { name: '運動', actual: 20, ideal: 45 }
+    ];
+
+    function createRow(data = { name: '', actual: '', ideal: '' }) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `
+        <input type="text" class="name" placeholder="例: 読書" value="${escapeHtml(data.name)}" />
+        <input type="number" class="actual" min="0" step="1" placeholder="0" value="${data.actual}" />
+        <input type="number" class="ideal" min="0" step="1" placeholder="0" value="${data.ideal}" />
+        <button type="button" class="remove-btn">削除</button>
+      `;
+
+      row.querySelector('.remove-btn').addEventListener('click', () => {
+        row.remove();
+        saveAndRefreshTotals();
+      });
+
+      row.querySelectorAll('input').forEach(input => {
+        input.addEventListener('input', saveAndRefreshTotals);
+      });
+
+      rowsEl.appendChild(row);
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function collectData() {
+      const rows = [...rowsEl.querySelectorAll('.row')];
+      return rows
+        .map(row => {
+          const name = row.querySelector('.name').value.trim();
+          const actual = Number(row.querySelector('.actual').value || 0);
+          const ideal = Number(row.querySelector('.ideal').value || 0);
+          return { name, actual, ideal };
+        })
+        .filter(item => item.name && (item.actual > 0 || item.ideal > 0));
+    }
+
+    function getTotals(data) {
+      return data.reduce((acc, cur) => {
+        acc.actual += cur.actual;
+        acc.ideal += cur.ideal;
+        return acc;
+      }, { actual: 0, ideal: 0 });
+    }
+
+    function saveAndRefreshTotals() {
+      const data = collectData();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      const totals = getTotals(data);
+      totalsEl.textContent = `合計: 実際 ${totals.actual}分 / 理想 ${totals.ideal}分（1日最大 1440分）`;
+    }
+
+    function renderCharts(data) {
+      const labels = data.map(d => d.name);
+      const actualData = data.map(d => d.actual);
+      const idealData = data.map(d => d.ideal);
+
+      const colors = labels.map((_, i) => `hsl(${(i * 67) % 360} 70% 55%)`);
+
+      if (actualChart) actualChart.destroy();
+      if (idealChart) idealChart.destroy();
+
+      actualChart = new Chart(document.getElementById('actualChart'), {
+        type: 'pie',
+        data: { labels, datasets: [{ data: actualData, backgroundColor: colors }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' } }
+        }
+      });
+
+      idealChart = new Chart(document.getElementById('idealChart'), {
+        type: 'pie',
+        data: { labels, datasets: [{ data: idealData, backgroundColor: colors }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' } }
+        }
+      });
+    }
+
+    function renderDiffList(data) {
+      diffListEl.innerHTML = '';
+
+      if (!data.length) {
+        const li = document.createElement('li');
+        li.className = 'diff-item';
+        li.textContent = 'カテゴリを入力して「Run Visualization」を押してください。';
+        diffListEl.appendChild(li);
+        return;
+      }
+
+      data.forEach(item => {
+        const diff = item.actual - item.ideal;
+        const yearlyHours = (diff * 365) / 60;
+        const tenYearDays = (diff * 365 * 10) / 1440;
+
+        const cls = diff > 0 ? 'pos' : diff < 0 ? 'neg' : 'zero';
+        const signed = diff > 0 ? `+${diff}` : `${diff}`;
+
+        const li = document.createElement('li');
+        li.className = 'diff-item';
+        li.innerHTML = `
+          <strong>${escapeHtml(item.name)}</strong><br>
+          差分（実際 - 理想）: <span class="delta ${cls}">${signed} 分/日</span><br>
+          年間予測: ${yearlyHours.toFixed(1)} 時間/年<br>
+          10年予測: ${tenYearDays.toFixed(1)} 日/10年
+        `;
+        diffListEl.appendChild(li);
+      });
+    }
+
+    function runVisualization() {
+      const data = collectData();
+      const totals = getTotals(data);
+
+      if (totals.actual > 1440 || totals.ideal > 1440) {
+        alert('合計時間が 1440 分を超えています。入力を見直してください。');
+        return;
+      }
+
+      if (!data.length) {
+        alert('少なくとも1つのカテゴリを入力してください。');
+        return;
+      }
+
+      renderCharts(data);
+      renderDiffList(data);
+      saveAndRefreshTotals();
+    }
+
+    function loadInitial() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      const data = saved ? JSON.parse(saved) : defaultRows;
+
+      if (!Array.isArray(data) || !data.length) {
+        createRow();
+      } else {
+        data.forEach(item => createRow(item));
+      }
+
+      saveAndRefreshTotals();
+      renderDiffList(data.length ? data : []);
+
+      if (data.length) {
+        const totals = getTotals(data);
+        if (totals.actual <= 1440 && totals.ideal <= 1440) {
+          renderCharts(data);
+        }
+      }
+    }
+
+    addBtn.addEventListener('click', () => createRow());
+    runBtn.addEventListener('click', runVisualization);
+    clearBtn.addEventListener('click', () => {
+      rowsEl.innerHTML = '';
+      localStorage.removeItem(STORAGE_KEY);
+      createRow();
+      saveAndRefreshTotals();
+      renderDiffList([]);
+      if (actualChart) actualChart.destroy();
+      if (idealChart) idealChart.destroy();
+    });
+
+    loadInitial();
+  </script>
+</body>
+</html>
