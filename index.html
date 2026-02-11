@@ -56,7 +56,7 @@
 
     .row {
       display: grid;
-      grid-template-columns: 1.6fr 1fr 1fr auto;
+      grid-template-columns: 1.8fr 1.2fr 1.2fr auto;
       gap: 8px;
       margin-bottom: 8px;
     }
@@ -77,6 +77,26 @@
     }
 
     input:focus {
+      outline: 2px solid rgba(37, 99, 235, 0.2);
+      border-color: var(--primary);
+    }
+
+    .with-unit {
+      display: grid;
+      grid-template-columns: 1fr 92px;
+      gap: 6px;
+    }
+
+    select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.92rem;
+      background: #fff;
+    }
+
+    select:focus {
       outline: 2px solid rgba(37, 99, 235, 0.2);
       border-color: var(--primary);
     }
@@ -172,8 +192,8 @@
 
       <div class="row head">
         <div>カテゴリ名</div>
-        <div>実際（分）</div>
-        <div>理想（分）</div>
+        <div>実際（値 + 単位）</div>
+        <div>理想（値 + 単位）</div>
         <div></div>
       </div>
 
@@ -185,7 +205,7 @@
         <button class="main clear" id="clearBtn" type="button">Clear</button>
       </div>
 
-      <p class="totals" id="totals">合計: 実際 0分 / 理想 0分（1日最大 1440分）</p>
+      <p class="totals" id="totals">合計: 実際 0分 (0.0時間) / 理想 0分 (0.0時間)（1日最大 1440分）</p>
     </section>
 
     <section class="charts">
@@ -222,18 +242,34 @@
     let idealChart;
 
     const defaultRows = [
-      { name: '睡眠', actual: 420, ideal: 480 },
-      { name: '仕事/勉強', actual: 540, ideal: 480 },
-      { name: '運動', actual: 20, ideal: 45 }
+      { name: '睡眠', actual: 7, actualUnit: 'hour', ideal: 8, idealUnit: 'hour' },
+      { name: '仕事/勉強', actual: 9, actualUnit: 'hour', ideal: 8, idealUnit: 'hour' },
+      { name: '運動', actual: 20, actualUnit: 'min', ideal: 45, idealUnit: 'min' }
     ];
 
-    function createRow(data = { name: '', actual: '', ideal: '' }) {
+    function createRow(data = { name: '', actual: '', ideal: '', actualUnit: 'min', idealUnit: 'min' }) {
       const row = document.createElement('div');
       row.className = 'row';
+
+      const actualUnit = data.actualUnit === 'hour' ? 'hour' : 'min';
+      const idealUnit = data.idealUnit === 'hour' ? 'hour' : 'min';
+
       row.innerHTML = `
         <input type="text" class="name" placeholder="例: 読書" value="${escapeHtml(data.name)}" />
-        <input type="number" class="actual" min="0" step="1" placeholder="0" value="${data.actual}" />
-        <input type="number" class="ideal" min="0" step="1" placeholder="0" value="${data.ideal}" />
+        <div class="with-unit">
+          <input type="number" class="actual" min="0" step="0.1" placeholder="0" value="${data.actual}" />
+          <select class="actual-unit">
+            <option value="min" ${actualUnit === 'min' ? 'selected' : ''}>分</option>
+            <option value="hour" ${actualUnit === 'hour' ? 'selected' : ''}>時間</option>
+          </select>
+        </div>
+        <div class="with-unit">
+          <input type="number" class="ideal" min="0" step="0.1" placeholder="0" value="${data.ideal}" />
+          <select class="ideal-unit">
+            <option value="min" ${idealUnit === 'min' ? 'selected' : ''}>分</option>
+            <option value="hour" ${idealUnit === 'hour' ? 'selected' : ''}>時間</option>
+          </select>
+        </div>
         <button type="button" class="remove-btn">削除</button>
       `;
 
@@ -242,8 +278,9 @@
         saveAndRefreshTotals();
       });
 
-      row.querySelectorAll('input').forEach(input => {
-        input.addEventListener('input', saveAndRefreshTotals);
+      row.querySelectorAll('input, select').forEach(field => {
+        field.addEventListener('input', saveAndRefreshTotals);
+        field.addEventListener('change', saveAndRefreshTotals);
       });
 
       rowsEl.appendChild(row);
@@ -258,16 +295,34 @@
         .replace(/'/g, '&#39;');
     }
 
+    function toMinutes(value, unit) {
+      if (!Number.isFinite(value) || value <= 0) return 0;
+      return unit === 'hour' ? Math.round(value * 60) : Math.round(value);
+    }
+
     function collectData() {
       const rows = [...rowsEl.querySelectorAll('.row')];
       return rows
         .map(row => {
           const name = row.querySelector('.name').value.trim();
-          const actual = Number(row.querySelector('.actual').value || 0);
-          const ideal = Number(row.querySelector('.ideal').value || 0);
-          return { name, actual, ideal };
+          const actualValue = Number(row.querySelector('.actual').value || 0);
+          const idealValue = Number(row.querySelector('.ideal').value || 0);
+          const actualUnit = row.querySelector('.actual-unit').value;
+          const idealUnit = row.querySelector('.ideal-unit').value;
+          const actual = toMinutes(actualValue, actualUnit);
+          const ideal = toMinutes(idealValue, idealUnit);
+
+          return {
+            name,
+            actual,
+            ideal,
+            actualValue,
+            idealValue,
+            actualUnit,
+            idealUnit
+          };
         })
-        .filter(item => item.name && (item.actual > 0 || item.ideal > 0));
+        .filter(item => item.name && (item.actual > 0 || item.ideal > 0 || item.actualValue > 0 || item.idealValue > 0));
     }
 
     function getTotals(data) {
@@ -282,7 +337,7 @@
       const data = collectData();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       const totals = getTotals(data);
-      totalsEl.textContent = `合計: 実際 ${totals.actual}分 / 理想 ${totals.ideal}分（1日最大 1440分）`;
+      totalsEl.textContent = `合計: 実際 ${totals.actual}分 (${(totals.actual / 60).toFixed(1)}時間) / 理想 ${totals.ideal}分 (${(totals.ideal / 60).toFixed(1)}時間)（1日最大 1440分）`;
     }
 
     function renderCharts(data) {
@@ -370,19 +425,42 @@
       const saved = localStorage.getItem(STORAGE_KEY);
       const data = saved ? JSON.parse(saved) : defaultRows;
 
-      if (!Array.isArray(data) || !data.length) {
+      const normalized = Array.isArray(data)
+        ? data.map(item => {
+          if (typeof item.actualValue === 'number' || typeof item.idealValue === 'number') {
+            return {
+              name: item.name || '',
+              actual: item.actualValue ?? 0,
+              ideal: item.idealValue ?? 0,
+              actualUnit: item.actualUnit === 'hour' ? 'hour' : 'min',
+              idealUnit: item.idealUnit === 'hour' ? 'hour' : 'min'
+            };
+          }
+
+          return {
+            name: item.name || '',
+            actual: item.actual || 0,
+            ideal: item.ideal || 0,
+            actualUnit: 'min',
+            idealUnit: 'min'
+          };
+        })
+        : [];
+
+      if (!normalized.length) {
         createRow();
       } else {
-        data.forEach(item => createRow(item));
+        normalized.forEach(item => createRow(item));
       }
 
       saveAndRefreshTotals();
-      renderDiffList(data.length ? data : []);
+      const collected = collectData();
+      renderDiffList(collected.length ? collected : []);
 
-      if (data.length) {
-        const totals = getTotals(data);
+      if (collected.length) {
+        const totals = getTotals(collected);
         if (totals.actual <= 1440 && totals.ideal <= 1440) {
-          renderCharts(data);
+          renderCharts(collected);
         }
       }
     }
